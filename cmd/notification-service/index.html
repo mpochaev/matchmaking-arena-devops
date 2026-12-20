@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <link rel="icon" href="data:,">
+    <title>Уведомления Matchmaking</title>
+    <style>
+        body { margin:0 auto; max-width:900px; padding:24px; background:#12141a; color:#e8eaf0; font:16px/1.5 "Segoe UI", Arial, sans-serif; }
+        li { list-style:none; padding:10px 14px; margin-bottom:8px; background:#1b1f29; border:1px solid #2d3342; border-radius:6px; }
+        ul { padding:0; } small { color:#98a0b3; }
+    </style>
+</head>
+<body>
+<h1>Уведомления Matchmaking</h1>
+<p><small>События RabbitMQ приходят на страницу сами, обновлять её не нужно</small></p>
+<ul id="list"></ul>
+<script>
+    new EventSource('/events').onmessage = m => {
+        const e = JSON.parse(m.data), li = document.createElement('li'), time = document.createElement('small');
+        time.textContent = new Date(e.receivedAt).toLocaleTimeString() + '  ' + e.eventType;
+        li.append(Object.assign(document.createElement('b'), { textContent: e.title }), document.createElement('br'), e.description, document.createElement('br'), time);
+        list.prepend(li);
+        while (list.children.length > 50) list.lastChild.remove();
+    };
+</script>
+</body>
+</html>
