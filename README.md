@@ -21,13 +21,21 @@
 
 ## Запуск
 
-Нужен Docker Desktop (Windows) или Docker Engine с Compose v2 (Linux).
+Нужен Docker Desktop (Windows) или Docker Engine с Compose v2 (Linux). Команды выполняются в папке проекта.
 
-- Windows: запустить `START.cmd`
-- Linux: `sh start.sh`
+```
+# 1. Базовые образы с зависимостями: один раз, нужен интернет
+docker compose -f compose.base.yml build
+docker compose build jenkins
 
-При первом запуске без архива с образами скрипт собирает базовые образы, для этого нужен интернет.
-После этого сборка и запуск работают без интернета.
+# 2. Jenkins. Он сам соберёт и запустит остальную систему
+docker compose up -d jenkins
+```
+
+Если есть архив с образами, вместо шага 1: `docker load -i arena-java.tar`. Интернет тогда не нужен.
+Без Jenkins: `docker compose up -d --build`. Остановить всё: `docker compose --profile ci down -v`.
+
+Всё это делает один скрипт: `START.cmd` в Windows, `sh start.sh` в Linux.
 
 | Страница | Адрес | Вход |
 |---|---|---|
