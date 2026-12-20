@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="data:,">
+    <title>Matchmaking Arena</title>
+    <style>
+        :root { --bg:#12141a; --panel:#1b1f29; --line:#2d3342; --text:#e8eaf0; --muted:#98a0b3; --accent:#338ced; --ok:#0aac23; }
+        * { box-sizing:border-box; }
+        body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 "Segoe UI", Arial, sans-serif; }
+        main { max-width:1060px; margin:0 auto; padding:28px 20px 48px; }
+        header { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:baseline; justify-content:space-between; }
+        h1 { margin:0; font-size:30px; }
+        h2 { margin:28px 0 10px; font-size:18px; }
+        .build { border:1px solid var(--accent); border-radius:6px; padding:4px 12px; font-weight:600; }
+        .muted { color:var(--muted); }
+        .links { display:flex; flex-wrap:wrap; gap:10px; }
+        .links a { color:var(--text); text-decoration:none; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 14px; }
+        .links a:hover, .links a:focus { border-color:var(--accent); }
+        button { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:12px 20px; font:inherit; font-weight:600; cursor:pointer; }
+        button:disabled { opacity:.6; cursor:default; }
+        .stats { display:flex; flex-wrap:wrap; gap:24px; margin:16px 0; }
+        .stats b { display:block; font-size:26px; }
+        table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); }
+        th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); vertical-align:top; font-size:14px; }
+        th { color:var(--muted); font-weight:600; }
+        td:first-child, td:nth-child(2) { white-space:nowrap; }
+        .ok { color:var(--ok); }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <!-- ДЛЯ ПОКАЗА: поменять этот заголовок, сохранить и нажать «Собрать сейчас» в Jenkins -->
+        <h1>Matchmaking Arena</h1>
+        <span class="build">Сборка № <span id="version">…</span></span>
+    </header>
+    <p class="muted">Подбор игроков в матчи: 5 микросервисов, RabbitMQ и gRPC</p>
+
+    <h2>Страницы системы</h2>
+    <nav class="links" id="links"></nav>
+
+    <h2>Проверка работы</h2>
+    <button id="run">Запустить матч на 5 игроков</button>
+    <span class="muted" id="result"></span>
+    <div class="stats">
+        <div><b id="players">0</b><span class="muted">игроков</span></div>
+        <div><b id="active">0</b><span class="muted">матчей идёт</span></div>
+        <div><b id="finished">0</b><span class="muted">матчей завершено</span></div>
+        <div><b id="ws">нет</b><span class="muted">связь с уведомлениями</span></div>
+    </div>
+
+    <h2>События из RabbitMQ</h2>
+    <table>
+        <thead><tr><th>Время</th><th>Событие</th><th>Что произошло</th></tr></thead>
+        <tbody id="events"></tbody>
+    </table>
+</main>
+<script>
+    const $ = id => document.getElementById(id);
+    const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(r.status + ' ' + t); }));
+
+    async function init() {
+        const info = await (await fetch('/info')).json();
+        $('version').textContent = info.version;
+        const host = 'http://' + location.hostname + ':';
+        const links = [
+            ['Grafana: метрики и трассировки', host + info.grafana],
+            ['Jenkins: пайплайн', host + info.jenkins],
+            ['Уведомления', host + info.notifications],
+            ['RabbitMQ', host + info.rabbit],
+            ['Prometheus', host + info.prometheus + '/targets'],
+            ['Список матчей (JSON)', '/api/matches']
+        ];
+        for (const [name, url] of links) {
+            const a = document.createElement('a');
+            a.textContent = name; a.href = url; a.target = '_blank';
+            $('links').append(a);
+        }
+        connect('ws://' + location.hostname + ':' + info.notifications + '/ws/notifications');
+    }
+
+    function connect(url) {
+        const ws = new WebSocket(url);
+        ws.onopen = () => { $('ws').textContent = 'есть'; $('ws').className = 'ok'; };
+        ws.onclose = () => { $('ws').textContent = 'нет'; $('ws').className = ''; setTimeout(() => connect(url), 3000); };
+        ws.onmessage = m => {
+            const e = JSON.parse(m.data);
+            if (e.type !== 'NOTIFICATION') return;
+            const row = $('events').insertRow(0);
+            row.insertCell().textContent = new Date(e.receivedAt).toLocaleTimeString();
+            row.insertCell().textContent = e.title;
+            row.insertCell().textContent = e.description;
+            while ($('events').rows.length > 25) $('events').deleteRow(-1);
+        };
+    }
+
+    async function stats() {
+        try {
+            const total = async url => (await (await fetch(url)).json()).page.totalElements;
+            $('players').textContent = await total('/api/players?size=1');
+            $('active').textContent = await total('/api/matches?size=1&status=IN_PROGRESS');
+            $('finished').textContent = await total('/api/matches?size=1&status=FINISHED');
+        } catch (e) { /* сервис перезапускается после сборки */ }
+    }
+
+    $('run').onclick = async () => {
+        $('run').disabled = true;
+        try {
+            const tag = Math.random().toString(36).slice(2, 6);
+            let lobby;
+            for (const name of ['Anna', 'Boris', 'Vera', 'Gleb', 'Dina']) {
+                const player = await post('/api/players', { nickname: name + '-' + tag, rating: 2100, region: 'EU' });
+                lobby = await post('/api/lobbies/join', { playerId: player.id, mode: 'DEATHMATCH', region: 'EU', timeoutSeconds: 30 });
+            }
+            $('result').textContent = 'Матч ' + lobby.matchId + ' начался, закончится через 10-20 секунд';
+        } catch (e) { $('result').textContent = 'Ошибка: ' + e.message; }
+        $('run').disabled = false;
+        stats();
+    };
+
+    init(); stats(); setInterval(stats, 3000);
+</script>
+</body>
+</html>

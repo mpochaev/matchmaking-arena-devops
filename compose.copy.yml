@@ -1,0 +1,7 @@
+# Запасной способ, если Docker не может подключить папку Windows: код копируется в том командой docker cp
+services:
+  jenkins:
+    volumes:
+      - project-src:/project
+volumes:
+  project-src:

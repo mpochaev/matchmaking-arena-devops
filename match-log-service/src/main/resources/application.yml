@@ -1,0 +1,56 @@
+spring:
+  application:
+    name: match-log-service
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    listener:
+      simple:
+        observation-enabled: true
+        retry:
+          enabled: true
+          initial-interval: 2000
+          max-attempts: 3
+          multiplier: 2.0
+    template:
+      observation-enabled: true
+
+server:
+  port: 8081
+
+# Метрики: http://<сервис>:<порт>/actuator/prometheus, трассировки уходят в Tempo по OTLP
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        grpc.server: true
+  # HTTP здесь только служебный (health, prometheus): в трассировки его не пишем
+  observations:
+    enable:
+      http.server.requests: false
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${TRACES_URL:http://localhost:4318/v1/traces}
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  charset:
+    console: UTF-8

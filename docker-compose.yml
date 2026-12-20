@@ -1,0 +1,164 @@
+# Вся система одной командой:  docker compose up -d
+# Jenkins запускается отдельно (профиль ci):  docker compose up -d jenkins
+
+# Общие переменные окружения пяти Java-сервисов (YAML-якорь, подставляется через *java-env)
+x-java-env: &java-env
+  SPRING_RABBITMQ_HOST: rabbitmq            # имя сервиса = его адрес внутри сети compose
+  SPRING_RABBITMQ_USERNAME: arena
+  SPRING_RABBITMQ_PASSWORD: arena
+  TRACES_URL: http://tempo:4318/v1/traces   # куда отправлять трассировки (протокол OTLP)
+
+services:
+  # ---------- Брокер сообщений ----------
+  rabbitmq:
+    image: rabbitmq:4.3.6-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: arena
+      RABBITMQ_DEFAULT_PASS: arena
+    ports:
+      - "${BIND_IP}:${RABBIT_UI_PORT}:15672"
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5672"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # ---------- Пять микросервисов проекта ----------
+  matchmaking:                              # REST API, GraphQL и стартовая страница
+    build: { context: ., args: { SERVICE: matchmaking } }
+    environment:
+      <<: *java-env
+      APP_VERSION: ${APP_VERSION:-local}    # номер сборки Jenkins, виден на странице
+      MATCH_MIN_SECONDS: 10
+      MATCH_MAX_SECONDS: 20
+      NOTIFY_PORT: ${NOTIFY_PORT}
+      GRAFANA_PORT: ${GRAFANA_PORT}
+      JENKINS_PORT: ${JENKINS_PORT}
+      RABBIT_UI_PORT: ${RABBIT_UI_PORT}
+      PROMETHEUS_PORT: ${PROMETHEUS_PORT}
+    ports:
+      - "${BIND_IP}:${APP_PORT}:8080"
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  match-log-service:                        # журнал всех событий
+    build: { context: ., args: { SERVICE: match-log-service } }
+    environment: *java-env
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  grpc-match-enrichment-client:             # берёт match.finished из очереди и вызывает gRPC
+    build: { context: ., args: { SERVICE: grpc-match-enrichment-client } }
+    environment:
+      <<: *java-env
+      GRPC_CLIENT_MATCH_ANALYTICS_SERVER_HOST: grpc-match-analytics-server
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  grpc-match-analytics-server:              # gRPC-сервер: считает новый рейтинг
+    build: { context: ., args: { SERVICE: grpc-match-analytics-server } }
+    environment: *java-env
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8083/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  notification-service:                     # показывает события в браузере через WebSocket
+    build: { context: ., args: { SERVICE: notification-service } }
+    environment: *java-env
+    ports:
+      - "${BIND_IP}:${NOTIFY_PORT}:8084"
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8084/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  # ---------- Нагрузка: играет матчи, чтобы графики не были пустыми ----------
+  simulator:
+    build: ./infra/simulator
+    environment:
+      API: http://matchmaking:8080/api
+    depends_on:
+      matchmaking: { condition: service_healthy }
+    restart: unless-stopped
+
+  # ---------- Наблюдаемость ----------
+  prometheus:                               # каждые 5 секунд забирает метрики у сервисов
+    build: ./infra/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-remote-write-receiver  # Tempo присылает сюда данные для карты сервисов
+    ports:
+      - "${BIND_IP}:${PROMETHEUS_PORT}:9090"
+    restart: unless-stopped
+
+  tempo:                                    # хранит трассировки
+    build: ./infra/tempo
+    command: ["-config.file=/etc/tempo.yml"]
+    restart: unless-stopped
+
+  grafana:                                  # показывает метрики и трассировки
+    build: ./infra/grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"     # открывается без входа
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/arena.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"  # не скачивать плагины: интернета может не быть
+    ports:
+      - "${BIND_IP}:${GRAFANA_PORT}:3000"
+    tmpfs:
+      - /var/lib/grafana:uid=472            # база Grafana в оперативной памяти: на медленном диске старт занимал минуты
+    depends_on: [prometheus, tempo]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  # ---------- CI ----------
+  jenkins:
+    build: ./infra/jenkins
+    profiles: [ci]                          # пайплайн делает "compose up" без Jenkins и не перезапускает сам себя
+    ports:
+      - "${BIND_IP}:${JENKINS_PORT}:8080"
+    environment:
+      JENKINS_PORT: ${JENKINS_PORT}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock   # Jenkins командует Docker этого компьютера
+      - .:/project:ro                               # папка с кодом: отсюда Jenkins берёт исходники
+      - jenkins-home:/var/jenkins_home              # настройки и история сборок
+    restart: unless-stopped
+
+volumes:
+  jenkins-home:

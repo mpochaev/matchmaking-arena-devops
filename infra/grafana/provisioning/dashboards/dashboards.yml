@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: arena
+    type: file
+    allowUiUpdates: true
+    options: { path: /etc/grafana/dashboards }

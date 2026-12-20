@@ -1,0 +1,20 @@
+# Сборка базовых образов при наличии интернета:  docker compose -f compose.base.yml build
+services:
+  java-build:
+    image: localhost/arena-java-build:1
+    build: { context: ., dockerfile: docker/base.Dockerfile, target: java-build }
+  java-run:
+    image: localhost/arena-java-run:1
+    build: { context: ., dockerfile: docker/base.Dockerfile, target: java-run }
+  alpine:
+    image: localhost/arena-alpine:1
+    build: { context: ., dockerfile: docker/base.Dockerfile, target: alpine }
+  grafana:
+    image: localhost/arena-grafana:1
+    build: { context: ., dockerfile: docker/base.Dockerfile, target: grafana }
+  tempo:
+    image: localhost/arena-tempo:1
+    build: { context: ., dockerfile: docker/base.Dockerfile, target: tempo }
+  prometheus:
+    image: localhost/arena-prometheus:1
+    build: { context: ., dockerfile: docker/base.Dockerfile, target: prometheus }

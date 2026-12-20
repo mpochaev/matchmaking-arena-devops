@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 5s          # как часто забирать метрики
+
+scrape_configs:
+  - job_name: services         # пять Java-сервисов
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - { targets: ["matchmaking:8080"],                  labels: { service: matchmaking } }
+      - { targets: ["match-log-service:8081"],            labels: { service: match-log-service } }
+      - { targets: ["grpc-match-enrichment-client:8082"], labels: { service: grpc-match-enrichment-client } }
+      - { targets: ["grpc-match-analytics-server:8083"],  labels: { service: grpc-match-analytics-server } }
+      - { targets: ["notification-service:8084"],         labels: { service: notification-service } }
+
+  - job_name: rabbitmq         # длина очередей
+    metrics_path: /metrics/per-object
+    static_configs:
+      - targets: ["rabbitmq:15692"]
