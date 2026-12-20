@@ -12,7 +12,6 @@ if ! docker image inspect localhost/arena-go-build:1 arena-jenkins localhost/are
         echo "Архива с образами нет, собираю через интернет (10-30 минут)"
         docker compose -f compose.base.yml build
         docker compose build jenkins
-        docker compose pull rabbitmq
     fi
 fi
 

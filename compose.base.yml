@@ -1,17 +1,23 @@
 # Сборка базовых образов при наличии интернета:  docker compose -f compose.base.yml build
+x-mirror: &mirror
+  MIRROR: ${MIRROR:-docker.io}              # зеркало Docker Hub, обычно не нужно
+
 services:
   go-build:
     image: localhost/arena-go-build:1
-    build: { context: ., dockerfile: docker/base.Dockerfile, target: go-build }
+    build: { context: ., dockerfile: docker/base.Dockerfile, target: go-build, args: *mirror }
   alpine:
     image: localhost/arena-alpine:1
-    build: { context: ., dockerfile: docker/base.Dockerfile, target: alpine }
+    build: { context: ., dockerfile: docker/base.Dockerfile, target: alpine, args: *mirror }
   grafana:
     image: localhost/arena-grafana:1
-    build: { context: ., dockerfile: docker/base.Dockerfile, target: grafana }
+    build: { context: ., dockerfile: docker/base.Dockerfile, target: grafana, args: *mirror }
   tempo:
     image: localhost/arena-tempo:1
-    build: { context: ., dockerfile: docker/base.Dockerfile, target: tempo }
+    build: { context: ., dockerfile: docker/base.Dockerfile, target: tempo, args: *mirror }
   prometheus:
     image: localhost/arena-prometheus:1
-    build: { context: ., dockerfile: docker/base.Dockerfile, target: prometheus }
+    build: { context: ., dockerfile: docker/base.Dockerfile, target: prometheus, args: *mirror }
+  rabbitmq:
+    image: rabbitmq:4.3.6-management-alpine
+    build: { context: ., dockerfile: docker/base.Dockerfile, target: rabbitmq, args: *mirror }

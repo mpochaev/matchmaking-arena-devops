@@ -1,6 +1,7 @@
-FROM docker:28-cli AS docker-cli
+ARG MIRROR=docker.io
+FROM ${MIRROR}/library/docker:28-cli AS docker-cli
 
-FROM jenkins/jenkins:2.580.3-lts-alpine
+FROM ${MIRROR}/jenkins/jenkins:2.580.3-lts-alpine
 USER root
 # Клиент Docker с compose и buildx: сам Docker остаётся на компьютере, Jenkins только отдаёт команды
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
