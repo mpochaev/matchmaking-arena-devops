@@ -12,7 +12,6 @@ if ! docker image inspect localhost/arena-java-build:1 localhost/arena-java-run:
         echo "Архива с образами нет, собираю через интернет (10-30 минут)"
         docker compose -f compose.base.yml build
         docker compose build jenkins
-        docker compose pull rabbitmq
     fi
 fi
 

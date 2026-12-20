@@ -32,6 +32,7 @@ docker compose build jenkins
 docker compose up -d jenkins
 ```
 
+Если Docker Hub недоступен, перед шагом 1: `$env:MIRROR="mirror.gcr.io"` (PowerShell) или `export MIRROR=mirror.gcr.io` (Linux).
 Если есть архив с образами, вместо шага 1: `docker load -i arena-java.tar`. Интернет тогда не нужен.
 Без Jenkins: `docker compose up -d --build`. Остановить всё: `docker compose --profile ci down -v`.
 
